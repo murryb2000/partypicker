@@ -1,4 +1,5 @@
 import os
+import ntpath
 import re
 import tempfile
 import shutil
@@ -23,6 +24,35 @@ def path_key(path):
     return os.path.normcase(os.path.normpath(os.fspath(absolute_path(path))))
 
 
+def local_volume(drive):
+    """Inspect local DOS mappings without opening a file on the target."""
+    if os.name != 'nt':
+        return True
+    import ctypes
+    buf = ctypes.create_unicode_buffer(32768)
+    query = ctypes.WinDLL('kernel32').QueryDosDeviceW
+    query.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+    if not query(drive, buf, len(buf)):
+        return False
+    return buf.value.casefold().startswith(('\\device\\harddiskvolume', '\\device\\cdrom'))
+
+
+def network_roots(entries):
+    roots = set()
+    drives = {}
+    for entry in entries:
+        value = str(entry).replace('/', '\\')
+        drive = ntpath.splitdrive(value)[0]
+        if value.startswith('\\\\'):
+            roots.add(drive or value)
+        elif drive:
+            if drive not in drives:
+                drives[drive] = local_volume(drive)
+            if not drives[drive]:
+                roots.add(drive)
+    return sorted(roots)
+
+
 def read_playlist(path):
     path = Path(path)
     raw = path.read_bytes()
@@ -38,11 +68,21 @@ def read_playlist(path):
             continue
         if '://' in line:
             raise ValueError('Diese App importiert lokale Dateipfade, keine Streaming-URLs.')
+        win = line.replace('/', '\\')
+        drive, tail = ntpath.splitdrive(win)
+        if ('\0' in line or win.startswith(('\\\\?', '\\\\.', '\\??\\'))
+                or ':' in tail
+                or (drive.endswith(':') and not re.fullmatch(r'[A-Za-z]:\\.*', win))
+                or (win.startswith('\\\\') and
+                    (not re.fullmatch(r'\\\\[^\\:]+\\[^\\:]+', drive)
+                     or drive.rsplit('\\', 1)[-1].casefold() == 'pipe'))):
+            raise ValueError('invalid_playlist_path')
         p = Path(line)
         if not p.is_absolute():
             p = path.parent / p
-        p = absolute_path(p)
-        key = path_key(p)
+        # Normalize lexically before consent. Do not follow links or inspect files.
+        p = Path(os.path.normpath(p)) if p.is_absolute() else absolute_path(p)
+        key = os.path.normcase(str(p))
         if key not in seen:
             entries.append(p)
             seen.add(key)

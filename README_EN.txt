@@ -1,5 +1,7 @@
 PARTYPICKER / The Playlist Generator
-by MurryB · Version 2.2.5
+by MurryB · Version 2.2.6
+
+PartyPicker asks before accessing network paths and unknown drives in playlists. Cancelling keeps the current playlist. Switching to the playlist manager cancels pending preview starts.
 
 In the playlist manager, use Play/Pause or Space to preview one selected track. Preview from sets the starting point in seconds. Enable Auto preview via the checkbox or Caps Lock, then press Play to follow your selection. Selecting multiple tracks pauses playback until a single track is selected. Press Pause to suspend automatic preview.
 

@@ -1,5 +1,7 @@
-# PartyPicker 2.2.5
+# PartyPicker 2.2.6
 
-Im Playlist-Manager kannst du einen markierten Titel mit Play/Pause oder der Leertaste vorhören. „Vorhören ab“ legt den Startpunkt in Sekunden fest. Mit Caps Lock oder dem Haken „Automatisch vorhören“ folgt die Wiedergabe nach dem ersten Play-Klick der Auswahl. Eine Mehrfachauswahl pausiert, ein einzelner neu markierter Titel startet automatisch. Mit Pause hältst du die Automatik an.
+PartyPicker fragt vor dem Zugriff auf Netzwerkpfade und unbekannte Laufwerke in Playlists nach. Bei Abbruch bleibt die bisherige Liste erhalten. Der Wechsel zum Playlist-Manager bricht ausstehende Vorhörstarts ab.
+
+PartyPicker asks before accessing network paths and unknown drives in playlists. Cancelling keeps the current playlist. Switching to the playlist manager cancels pending preview starts.
 
 ZIP vollständig entpacken und PartyPicker.exe starten. Die EXE ist weiterhin nicht digital signiert.

@@ -17,7 +17,7 @@ from playlist_manager import PlaylistManager
 from animations import RowMotion, ColorFadeDelegate, WaveCrossfade
 from background_jobs import ReadJob
 from responsive_widgets import ElidedLabel
-from core import (natural_key, path_key, read_playlist, save_playlist,
+from core import (network_roots, natural_key, path_key, read_playlist, save_playlist,
                   save_text_playlist, text_entry, track_identity, preview_position, normalization_gain,
                   track_duration, format_duration)
 
@@ -840,7 +840,13 @@ class Window(QMainWindow):
         if self.save_job or self.duplicate_job or self.loading_playlist:
             self.statusBar().showMessage(self.t('save_in_progress'))
             return
+        self.play_token += 1
+        self.view_generation = getattr(self, 'view_generation', 0) + 1
+        self.error_pending = None
+        self.preview_timer.stop()
+        self.pending_seek = None
         self.player.pause()
+        self.finish_preview_start()
         for shortcut in self.keyboard_shortcuts:
             shortcut.setEnabled(False)
         self.manager.reload()
@@ -1153,6 +1159,11 @@ class Window(QMainWindow):
         if error:
             self.error(self.t('txt_changed') if error == 'txt_changed' else self.translate_core_error(error))
             return
+        roots = network_roots(entries)
+        if roots and not self.confirm_network(roots):
+            return
+        if self._closing or token != self.load_token:
+            return
         self.text_cache.update(labels)
         self.undo_stack.clear()
         self.undo_button.setEnabled(False)
@@ -1166,6 +1177,27 @@ class Window(QMainWindow):
         self.check_files(entries)
         if callback:
             callback()
+
+    def confirm_network(self, roots):
+        box = QMessageBox(self)
+        box.setWindowTitle('PartyPicker')
+        box.setIcon(QMessageBox.Warning)
+        box.setTextFormat(Qt.PlainText)
+        box.setText(
+            'Diese Playlist enthält Netzwerkpfade oder unbekannte Laufwerke. '
+            'Windows kann beim Zugriff Anmeldeinformationen übermitteln. '
+            'Nur bei vertrauenswürdigen Quellen fortfahren. Alle Ziele zulassen?'
+            if self.lang == 'de' else
+            'This playlist contains network paths or unknown drives. Windows may '
+            'send authentication information. Only continue if you trust the '
+            'source. Allow all destinations?')
+        names = [ascii(root)[1:-1].replace('\\\\', '\\') for root in roots]
+        box.setInformativeText('\n'.join(names[:5])
+                               + (f'\n… (+{len(roots)-5})' if len(roots) > 5 else ''))
+        box.setDetailedText('\n'.join(names))
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
+        box.setDefaultButton(QMessageBox.Cancel)
+        return box.exec() == QMessageBox.Yes
 
     def add_pick_item(self, path):
         missing = self.availability.get(path_key(path)) is False
@@ -1262,6 +1294,8 @@ class Window(QMainWindow):
 
     def translate_core_error(self, message):
         replacements = {
+            'invalid_playlist_path': ('Ungültiger oder nicht unterstützter Dateipfad.'
+                                      if self.lang == 'de' else 'Invalid or unsupported file path.'),
             'Diese App importiert lokale Dateipfade, keine Streaming-URLs.': self.t('local_paths_only'),
             'Zeilenumbruch im Dateinamen wird nicht unterstützt.': self.t('newline_unsupported'),
         }
@@ -1335,7 +1369,13 @@ class Window(QMainWindow):
         self.folder_button.setEnabled(False)
         self.statusBar().showMessage(self.t('searching'))
         scan = Scan(folder, self.recursive.isChecked(), self)
-        scan.result.connect(lambda files, error, skipped: self.scanned(files, error, skipped, last_track))
+        generation = getattr(self, 'view_generation', 0)
+        def finished(files, error, skipped):
+            if generation == getattr(self, 'view_generation', 0):
+                self.scanned(files, error, skipped, last_track)
+            elif not self._closing:
+                self.folder_button.setEnabled(True)
+        scan.result.connect(finished)
         self.launch(scan)
 
     def scanned(self, files, error, skipped, last_track=''):
@@ -1383,6 +1423,8 @@ class Window(QMainWindow):
         self.play_track(start_index)
 
     def play_track(self, index):
+        if self._closing or self.pages.currentIndex() != 0:
+            return
         if 0 <= index < len(self.tracks):
             found = self.find_source_track(index)
             index = found if found is not None else len(self.tracks)
@@ -1431,6 +1473,8 @@ class Window(QMainWindow):
             self.sources.scrollToItem(anchor, QListWidget.PositionAtTop)
 
     def play_path(self, path, folder_track=False):
+        if self._closing or self.pages.currentIndex() != 0:
+            return
         if self.analyzer and self.analyzer.isRunning():
             self.analyzer.requestInterruption()
         self.play_token += 1
@@ -1504,6 +1548,8 @@ class Window(QMainWindow):
         self.position(self.player.position())
 
     def apply_preview_start(self):
+        if self._closing or self.pages.currentIndex() != 0:
+            return
         if self.pending_seek is None:
             return
         if self.player.mediaStatus() not in (QMediaPlayer.LoadedMedia, QMediaPlayer.BufferedMedia):
@@ -1768,6 +1814,8 @@ class Window(QMainWindow):
         self.play_track(target if target is not None else len(self.tracks))
 
     def toggle(self):
+        if self._closing or self.pages.currentIndex() != 0:
+            return
         if self.player.playbackState() == QMediaPlayer.PlayingState:
             self.player.pause()
         elif self.current_path():
@@ -1798,6 +1846,8 @@ class Window(QMainWindow):
         self.wave.update()
 
     def media_status(self, status):
+        if self._closing or self.pages.currentIndex() != 0:
+            return
         if status in (QMediaPlayer.LoadedMedia, QMediaPlayer.BufferedMedia):
             self.apply_preview_start()
         if status == QMediaPlayer.EndOfMedia:
