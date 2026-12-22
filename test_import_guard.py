@@ -1,6 +1,6 @@
 import unittest
 from unittest.mock import patch
-from pathlib import Path
+from party_picker import CheckFiles
 import test_party_picker as fixture
 from core import read_playlist, network_roots
 
@@ -51,6 +51,22 @@ class ImportGuard(unittest.TestCase):
             fixture.wait_for(lambda: not self.w.loading_playlist)
         self.assertEqual(events, ['ask', 'check'])
         self.assertEqual(self.w.selected, [self.a])
+
+    def test_allowed_share_online_and_offline(self):
+        p = self.root/'share.m3u8'
+        p.write_text('//nas/music/song.flac', encoding='utf-8')
+        for available in (True, False):
+            events = []
+            def simulate(job):
+                events.append('check')
+                job.publish('result', job.entries, [available])
+            with patch.object(self.w, 'confirm_network', side_effect=lambda roots: events.append('allow') or True), \
+                    patch.object(self.w, 'request_durations'), patch.object(CheckFiles, 'run', simulate):
+                self.w.load_playlist(p)
+                fixture.wait_for(lambda: not self.w.loading_playlist and not self.w.jobs)
+                fixture.APP.processEvents()
+                self.assertEqual(events, ['allow', 'check'])
+                self.assertEqual(self.w.picks.item(0).text().startswith('⚠'), not available)
 
     def test_delayed_probe_after_return(self):
         token = self.w.play_token

@@ -1937,8 +1937,31 @@ def main():
     app.setStyle('Fusion')
     app.setStyleSheet(application_style())
     window = Window()
-    window.show_startup_window()
-    QTimer.singleShot(0, window.startup_choice)
+    if sys.argv[1:] == ['--smoke-test']:
+        # Fresh Windows runner: exercise the packaged Qt and audio libraries
+        # without opening a user playlist or changing the last session.
+        def smoke():
+            try:
+                import tempfile
+                with tempfile.TemporaryDirectory() as directory:
+                    folder = Path(directory)
+                    song = folder / 'Testä.flac'
+                    sf.write(song, np.zeros(22050, dtype='float32'), 22050)
+                    playlist = folder / 'check.m3u8'
+                    playlist.write_text(song.name + '\n//example.invalid/music/song.mp3', encoding='utf-8')
+                    paths = read_playlist(playlist)
+                    if paths[0] != song or len(network_roots(paths)) != 1 or sf.info(song).frames != 22050:
+                        app.exit(2)
+                        return
+                    window.show_manager()
+                    window.show_picker()
+                app.exit(0)
+            except Exception:
+                app.exit(1)
+        QTimer.singleShot(0, smoke)
+    else:
+        window.show_startup_window()
+        QTimer.singleShot(0, window.startup_choice)
     sys.exit(app.exec())
 
 if __name__ == '__main__':

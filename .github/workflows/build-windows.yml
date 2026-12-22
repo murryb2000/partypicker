@@ -36,6 +36,7 @@ jobs:
           python -m pip install pyinstaller==6.22.3
 
       - name: Regressionstests
+        timeout-minutes: 10
         env:
           QT_QPA_PLATFORM: windows
         run: python -m unittest -v test_party_picker test_manager test_visuals test_responsiveness test_layout test_drag_scroll test_safety test_playlist_tools test_status_filter test_import_guard
@@ -84,8 +85,23 @@ jobs:
             RELEASE_NOTES.md
           if-no-files-found: error
 
-  publish:
+  smoke:
     needs: build-windows
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: PartyPicker-Windows
+      - name: Portable EXE auf frischem Windows-Runner testen
+        shell: pwsh
+        run: |
+          Expand-Archive PartyPicker-Windows.zip -DestinationPath unpacked
+          $app = Start-Process -FilePath .\unpacked\PartyPicker.exe -ArgumentList '--smoke-test' -WindowStyle Hidden -Wait -PassThru
+          if ($app.ExitCode -ne 0) { throw "EXE smoke test failed: $($app.ExitCode)" }
+
+  publish:
+    needs: smoke
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
